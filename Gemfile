@@ -13,7 +13,7 @@ gem "bootsnap", require: false
 gem "devise", ">= 5.0.3"  # 4.9.x has CVE-2026-32700 (Confirmable token timing leak)
 
 # LLM — supports OpenAI, Anthropic, Gemini and more via ENV config
-gem "ruby_llm", "~> 1.3"
+gem "ruby_llm", "~> 1.15"
 
 # Vector similarity search (pgvector)
 gem "neighbor", "~> 0.4"
