@@ -1,0 +1,8 @@
+github_repository = "YOUR_GITHUB_OWNER/rag-chatbot-demo"
+aws_region        = "eu-west-2"
+
+# The deploy workflow reads variables from this GitHub environment.
+github_environment = "production"
+
+# For a locked-down trial, replace this with your current public IP /32.
+# allowed_http_cidr_blocks = ["203.0.113.10/32"]

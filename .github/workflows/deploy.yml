@@ -1,0 +1,177 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  CONTAINER_NAME: web
+
+jobs:
+  deploy:
+    name: Build and deploy to ECS
+    runs-on: ubuntu-latest
+    environment: production
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+
+    steps:
+      - name: Resolve ref
+        id: ref
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ref.outputs.sha }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ steps.ref.outputs.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:main-latest
+
+      - name: Write ECS task definition
+        env:
+          IMAGE_URI: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ steps.ref.outputs.sha }}
+        run: |
+          cat > task-definition.json <<EOF
+          {
+            "family": "${{ vars.ECS_TASK_FAMILY }}",
+            "networkMode": "awsvpc",
+            "requiresCompatibilities": ["FARGATE"],
+            "cpu": "${{ vars.ECS_TASK_CPU }}",
+            "memory": "${{ vars.ECS_TASK_MEMORY }}",
+            "executionRoleArn": "${{ vars.ECS_TASK_EXECUTION_ROLE_ARN }}",
+            "taskRoleArn": "${{ vars.ECS_TASK_ROLE_ARN }}",
+            "containerDefinitions": [
+              {
+                "name": "${{ env.CONTAINER_NAME }}",
+                "image": "${IMAGE_URI}",
+                "essential": true,
+                "command": ["./bin/thrust", "./bin/rails", "server"],
+                "portMappings": [
+                  {
+                    "containerPort": 80,
+                    "hostPort": 80,
+                    "protocol": "tcp"
+                  }
+                ],
+                "environment": [
+                  { "name": "RAILS_ENV", "value": "production" },
+                  { "name": "RAILS_LOG_LEVEL", "value": "info" },
+                  { "name": "RUN_DB_PREPARE", "value": "0" },
+                  { "name": "SOLID_QUEUE_IN_PUMA", "value": "1" },
+                  { "name": "DB_HOST", "value": "${{ vars.DB_HOST }}" },
+                  { "name": "DB_PORT", "value": "5432" },
+                  { "name": "DB_USERNAME", "value": "${{ vars.DB_USERNAME }}" },
+                  { "name": "RAILS_MAX_THREADS", "value": "3" },
+                  { "name": "WEB_CONCURRENCY", "value": "1" }
+                ],
+                "secrets": [
+                  {
+                    "name": "DB_PASSWORD",
+                    "valueFrom": "${{ vars.DB_PASSWORD_SECRET_VALUE_FROM }}"
+                  },
+                  {
+                    "name": "SECRET_KEY_BASE",
+                    "valueFrom": "${{ vars.SECRET_KEY_BASE_SECRET_VALUE_FROM }}"
+                  }
+                ],
+                "healthCheck": {
+                  "command": ["CMD-SHELL", "curl -fsS http://localhost/up || exit 1"],
+                  "interval": 30,
+                  "timeout": 5,
+                  "retries": 3,
+                  "startPeriod": 60
+                },
+                "logConfiguration": {
+                  "logDriver": "awslogs",
+                  "options": {
+                    "awslogs-group": "${{ vars.ECS_LOG_GROUP }}",
+                    "awslogs-region": "${{ vars.AWS_REGION }}",
+                    "awslogs-stream-prefix": "web"
+                  }
+                }
+              }
+            ]
+          }
+          EOF
+
+      - name: Register task definition
+        id: register
+        run: |
+          task_definition_arn=$(aws ecs register-task-definition \
+            --cli-input-json file://task-definition.json \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+          echo "task_definition_arn=$task_definition_arn" >> "$GITHUB_OUTPUT"
+
+      - name: Run database migrations
+        id: migrate
+        run: |
+          task_arn=$(aws ecs run-task \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --launch-type FARGATE \
+            --task-definition "${{ steps.register.outputs.task_definition_arn }}" \
+            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.ECS_SUBNET_IDS }}],securityGroups=[${{ vars.ECS_SECURITY_GROUP_ID }}],assignPublicIp=ENABLED}" \
+            --overrides '{"containerOverrides":[{"name":"web","command":["./bin/rails","db:migrate"]}]}' \
+            --query 'tasks[0].taskArn' \
+            --output text)
+
+          echo "task_arn=$task_arn" >> "$GITHUB_OUTPUT"
+          aws ecs wait tasks-stopped \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --tasks "$task_arn"
+
+          exit_code=$(aws ecs describe-tasks \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --tasks "$task_arn" \
+            --query "tasks[0].containers[?name=='web'].exitCode | [0]" \
+            --output text)
+
+          if [ "$exit_code" != "0" ]; then
+            aws ecs describe-tasks \
+              --cluster "${{ vars.ECS_CLUSTER }}" \
+              --tasks "$task_arn"
+            exit 1
+          fi
+
+      - name: Update ECS service
+        run: |
+          aws ecs update-service \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --service "${{ vars.ECS_SERVICE }}" \
+            --task-definition "${{ steps.register.outputs.task_definition_arn }}"
+
+          aws ecs wait services-stable \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --services "${{ vars.ECS_SERVICE }}"

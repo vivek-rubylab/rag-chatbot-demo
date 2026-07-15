@@ -10,8 +10,21 @@
 .DS_Store
 coverage/
 
+# Terraform local state and plans
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
+terraform.tfvars.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
 # Ignore key files and encrypted credentials — regenerate locally with:
 #   bin/rails credentials:edit
 /config/*.key
 /config/credentials.yml.enc
-
