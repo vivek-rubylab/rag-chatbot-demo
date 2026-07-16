@@ -213,6 +213,12 @@ resource "aws_secretsmanager_secret_version" "secret_key_base" {
   secret_string = random_password.secret_key_base.result
 }
 
+resource "aws_secretsmanager_secret" "openai_api_key" {
+  name                    = "${local.name}/openai-api-key"
+  recovery_window_in_days = 0
+  tags                    = local.tags
+}
+
 resource "aws_lb" "app" {
   name               = local.name
   internal           = false
@@ -285,6 +291,7 @@ data "aws_iam_policy_document" "task_execution_secrets" {
     actions = ["secretsmanager:GetSecretValue"]
     resources = [
       aws_secretsmanager_secret.secret_key_base.arn,
+      aws_secretsmanager_secret.openai_api_key.arn,
       aws_db_instance.app.master_user_secret[0].secret_arn
     ]
   }

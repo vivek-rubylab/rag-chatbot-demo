@@ -99,6 +99,7 @@ Required variables:
 - `DB_USERNAME`
 - `DB_PASSWORD_SECRET_VALUE_FROM`
 - `SECRET_KEY_BASE_SECRET_VALUE_FROM`
+- `OPENAI_API_KEY_SECRET_VALUE_FROM`
 
 No static AWS access keys are needed.
 
@@ -145,15 +146,21 @@ RUN_DB_PREPARE=0
 
 This prevents every web task from running `db:prepare`. Migrations are owned by the deploy workflow instead.
 
-## Optional LLM Provider Keys
+## LLM Provider Keys
 
-The Terraform baseline only wires required runtime secrets. To enable full RAG behavior, add provider keys in AWS Secrets Manager and extend the ECS task definition in `.github/workflows/deploy.yml` with:
+Terraform creates a Secrets Manager placeholder for `OPENAI_API_KEY`, but it does not put the actual key into Terraform state.
 
-```json
-{ "name": "OPENAI_API_KEY", "valueFrom": "SECRET_ARN" }
+Set the secret value from your terminal:
+
+```bash
+read -s OPENAI_API_KEY
+aws secretsmanager put-secret-value \
+  --secret-id rag-chatbot-demo/openai-api-key \
+  --secret-string "$OPENAI_API_KEY"
+unset OPENAI_API_KEY
 ```
 
-Without provider keys, the app can still run in degraded keyword-only mode.
+The ECS task injects the key from Secrets Manager at runtime. Do not store the raw API key in GitHub variables, workflow inputs, `.env`, or Terraform files.
 
 ## Rollback
 

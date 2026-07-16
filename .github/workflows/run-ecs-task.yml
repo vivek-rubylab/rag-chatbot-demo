@@ -1,0 +1,72 @@
+name: Run ECS Task
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Rake task to run"
+        required: true
+        type: choice
+        options:
+          - kb:seed
+          - kb:reembed
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production-ops
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run production ECS task
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run task
+        run: |
+          task_definition_arn=$(aws ecs describe-services \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --services "${{ vars.ECS_SERVICE }}" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          task_arn=$(aws ecs run-task \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --launch-type FARGATE \
+            --task-definition "$task_definition_arn" \
+            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.ECS_SUBNET_IDS }}],securityGroups=[${{ vars.ECS_SECURITY_GROUP_ID }}],assignPublicIp=ENABLED}" \
+            --overrides '{"containerOverrides":[{"name":"web","command":["./bin/rails","${{ inputs.task }}"]}]}' \
+            --query 'tasks[0].taskArn' \
+            --output text)
+
+          echo "Started task: $task_arn"
+
+          aws ecs wait tasks-stopped \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --tasks "$task_arn"
+
+          aws ecs describe-tasks \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --tasks "$task_arn" \
+            --query 'tasks[0].containers[0].{exitCode:exitCode,reason:reason,logStreamName:logStreamName}' \
+            --output json
+
+          exit_code=$(aws ecs describe-tasks \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --tasks "$task_arn" \
+            --query "tasks[0].containers[?name=='web'].exitCode | [0]" \
+            --output text)
+
+          if [ "$exit_code" != "0" ]; then
+            exit 1
+          fi

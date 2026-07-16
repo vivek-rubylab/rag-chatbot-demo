@@ -94,8 +94,9 @@ jobs:
                   { "name": "DB_HOST", "value": "${{ vars.DB_HOST }}" },
                   { "name": "DB_PORT", "value": "5432" },
                   { "name": "DB_USERNAME", "value": "${{ vars.DB_USERNAME }}" },
+                  { "name": "DB_POOL", "value": "8" },
                   { "name": "RAILS_MAX_THREADS", "value": "3" },
-                  { "name": "WEB_CONCURRENCY", "value": "1" }
+                  { "name": "WEB_CONCURRENCY", "value": "0" }
                 ],
                 "secrets": [
                   {
@@ -105,6 +106,10 @@ jobs:
                   {
                     "name": "SECRET_KEY_BASE",
                     "valueFrom": "${{ vars.SECRET_KEY_BASE_SECRET_VALUE_FROM }}"
+                  },
+                  {
+                    "name": "OPENAI_API_KEY",
+                    "valueFrom": "${{ vars.OPENAI_API_KEY_SECRET_VALUE_FROM }}"
                   }
                 ],
                 "healthCheck": {
