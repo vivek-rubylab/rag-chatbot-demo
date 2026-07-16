@@ -104,9 +104,9 @@ resource "aws_security_group" "ecs" {
 resource "aws_vpc_security_group_ingress_rule" "ecs_from_alb" {
   security_group_id            = aws_security_group.ecs.id
   referenced_security_group_id = aws_security_group.alb.id
-  from_port                    = 80
+  from_port                    = 3000
   ip_protocol                  = "tcp"
-  to_port                      = 80
+  to_port                      = 3000
 }
 
 resource "aws_vpc_security_group_egress_rule" "ecs_all" {
@@ -303,11 +303,12 @@ resource "aws_iam_role" "task" {
 }
 
 resource "aws_ecs_service" "web" {
-  name            = "${local.name}-web"
-  cluster         = aws_ecs_cluster.app.id
-  task_definition = aws_ecs_task_definition.placeholder.arn
-  desired_count   = var.desired_count
-  launch_type     = "FARGATE"
+  name                              = "${local.name}-web"
+  cluster                           = aws_ecs_cluster.app.id
+  task_definition                   = aws_ecs_task_definition.placeholder.arn
+  desired_count                     = var.desired_count
+  launch_type                       = "FARGATE"
+  health_check_grace_period_seconds = 60
 
   network_configuration {
     subnets          = aws_subnet.public[*].id
@@ -318,7 +319,7 @@ resource "aws_ecs_service" "web" {
   load_balancer {
     target_group_arn = aws_lb_target_group.app.arn
     container_name   = "web"
-    container_port   = 80
+    container_port   = 3000
   }
 
   deployment_circuit_breaker {
@@ -347,8 +348,9 @@ resource "aws_ecs_task_definition" "placeholder" {
     name      = "web"
     image     = "public.ecr.aws/docker/library/nginx:stable-alpine"
     essential = true
+    command   = ["/bin/sh", "-c", "printf ok > /usr/share/nginx/html/up && sed -i 's/listen       80;/listen 3000;/' /etc/nginx/conf.d/default.conf && nginx -g 'daemon off;'"]
     portMappings = [{
-      containerPort = 80
+      containerPort = 3000
       protocol      = "tcp"
     }]
     logConfiguration = {

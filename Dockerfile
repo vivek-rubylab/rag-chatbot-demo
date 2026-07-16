@@ -72,6 +72,7 @@ COPY --chown=rails:rails --from=build /rails /rails
 # Entrypoint prepares the database.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 
-# Start server via Thruster by default, this can be overwritten at runtime
-EXPOSE 80
-CMD ["./bin/thrust", "./bin/rails", "server"]
+# Start server by default, this can be overwritten at runtime.
+# Use an unprivileged port because the container runs as a non-root user.
+EXPOSE 3000
+CMD ["./bin/rails", "server"]

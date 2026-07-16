@@ -77,11 +77,11 @@ jobs:
                 "name": "${{ env.CONTAINER_NAME }}",
                 "image": "${IMAGE_URI}",
                 "essential": true,
-                "command": ["./bin/thrust", "./bin/rails", "server"],
+                "command": ["./bin/rails", "server"],
                 "portMappings": [
                   {
-                    "containerPort": 80,
-                    "hostPort": 80,
+                    "containerPort": 3000,
+                    "hostPort": 3000,
                     "protocol": "tcp"
                   }
                 ],
@@ -90,6 +90,7 @@ jobs:
                   { "name": "RAILS_LOG_LEVEL", "value": "info" },
                   { "name": "RUN_DB_PREPARE", "value": "0" },
                   { "name": "SOLID_QUEUE_IN_PUMA", "value": "1" },
+                  { "name": "PORT", "value": "3000" },
                   { "name": "DB_HOST", "value": "${{ vars.DB_HOST }}" },
                   { "name": "DB_PORT", "value": "5432" },
                   { "name": "DB_USERNAME", "value": "${{ vars.DB_USERNAME }}" },
@@ -107,7 +108,7 @@ jobs:
                   }
                 ],
                 "healthCheck": {
-                  "command": ["CMD-SHELL", "curl -fsS http://localhost/up || exit 1"],
+                  "command": ["CMD-SHELL", "curl -fsS http://localhost:3000/up || exit 1"],
                   "interval": 30,
                   "timeout": 5,
                   "retries": 3,
@@ -167,10 +168,17 @@ jobs:
 
       - name: Update ECS service
         run: |
+          target_group_arn=$(aws ecs describe-services \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --services "${{ vars.ECS_SERVICE }}" \
+            --query 'services[0].loadBalancers[0].targetGroupArn' \
+            --output text)
+
           aws ecs update-service \
             --cluster "${{ vars.ECS_CLUSTER }}" \
             --service "${{ vars.ECS_SERVICE }}" \
-            --task-definition "${{ steps.register.outputs.task_definition_arn }}"
+            --task-definition "${{ steps.register.outputs.task_definition_arn }}" \
+            --load-balancers "targetGroupArn=${target_group_arn},containerName=${{ env.CONTAINER_NAME }},containerPort=3000"
 
           aws ecs wait services-stable \
             --cluster "${{ vars.ECS_CLUSTER }}" \

@@ -13,6 +13,11 @@ variable "aws_region" {
 variable "github_repository" {
   description = "GitHub repository allowed to deploy, in owner/repo form."
   type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository must be in owner/repo form, for example vivek-rubylab/rag-chatbot-demo. Do not use a full https://github.com/... URL."
+  }
 }
 
 variable "github_branch" {
