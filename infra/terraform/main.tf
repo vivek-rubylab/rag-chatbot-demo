@@ -4,7 +4,9 @@ locals {
     Project   = var.project_name
     ManagedBy = "terraform"
   }
-  github_oidc_subject = var.github_environment == null ? "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}" : "repo:${var.github_repository}:environment:${var.github_environment}"
+  github_oidc_subject   = var.github_environment == null ? "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}" : "repo:${var.github_repository}:environment:${var.github_environment}"
+  custom_domain_enabled = var.custom_domain_name != null && var.custom_domain_name != ""
+  https_enabled         = local.custom_domain_enabled && var.enable_https
 }
 
 data "aws_availability_zones" "available" {
@@ -86,6 +88,15 @@ resource "aws_vpc_security_group_ingress_rule" "alb_http" {
   from_port         = 80
   ip_protocol       = "tcp"
   to_port           = 80
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_https" {
+  count             = local.https_enabled ? length(var.allowed_http_cidr_blocks) : 0
+  security_group_id = aws_security_group.alb.id
+  cidr_ipv4         = var.allowed_http_cidr_blocks[count.index]
+  from_port         = 443
+  ip_protocol       = "tcp"
+  to_port           = 443
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_all" {
@@ -248,10 +259,51 @@ resource "aws_lb_target_group" "app" {
   tags = local.tags
 }
 
+resource "aws_acm_certificate" "app" {
+  count             = local.custom_domain_enabled ? 1 : 0
+  domain_name       = var.custom_domain_name
+  validation_method = "DNS"
+  tags              = merge(local.tags, { Name = var.custom_domain_name })
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.app.arn
   port              = 80
   protocol          = "HTTP"
+
+  dynamic "default_action" {
+    for_each = local.https_enabled ? [1] : []
+    content {
+      type = "redirect"
+
+      redirect {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
+    }
+  }
+
+  dynamic "default_action" {
+    for_each = local.https_enabled ? [] : [1]
+    content {
+      type             = "forward"
+      target_group_arn = aws_lb_target_group.app.arn
+    }
+  }
+}
+
+resource "aws_lb_listener" "https" {
+  count             = local.https_enabled ? 1 : 0
+  load_balancer_arn = aws_lb.app.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = aws_acm_certificate.app[0].arn
 
   default_action {
     type             = "forward"

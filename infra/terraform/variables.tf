@@ -80,6 +80,18 @@ variable "allowed_http_cidr_blocks" {
   default     = ["0.0.0.0/0"]
 }
 
+variable "custom_domain_name" {
+  description = "Optional custom subdomain for the app, for example chat.therubyshop.co.uk."
+  type        = string
+  default     = null
+}
+
+variable "enable_https" {
+  description = "Enable the ALB HTTPS listener after the ACM certificate has been DNS-validated."
+  type        = bool
+  default     = false
+}
+
 variable "image_retention_count" {
   description = "Number of ECR images to keep."
   type        = number

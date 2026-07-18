@@ -1,6 +1,34 @@
 output "app_url" {
   description = "Public HTTP URL for the deployed app."
-  value       = "http://${aws_lb.app.dns_name}"
+  value       = local.https_enabled ? "https://${var.custom_domain_name}" : "http://${aws_lb.app.dns_name}"
+}
+
+output "alb_dns_name" {
+  description = "DNS name of the public Application Load Balancer."
+  value       = aws_lb.app.dns_name
+}
+
+output "custom_domain_dns_records" {
+  description = "DNS records to create at your DNS provider for custom-domain setup."
+  value = local.custom_domain_enabled ? {
+    app_cname = {
+      name  = var.custom_domain_name
+      type  = "CNAME"
+      value = aws_lb.app.dns_name
+    }
+    acm_validation = [
+      for option in aws_acm_certificate.app[0].domain_validation_options : {
+        name  = option.resource_record_name
+        type  = option.resource_record_type
+        value = option.resource_record_value
+      }
+    ]
+  } : null
+}
+
+output "custom_domain_certificate_arn" {
+  description = "ACM certificate ARN for the custom domain."
+  value       = local.custom_domain_enabled ? aws_acm_certificate.app[0].arn : null
 }
 
 output "github_actions_variables" {

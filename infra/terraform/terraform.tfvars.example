@@ -6,3 +6,9 @@ github_environment = "production"
 
 # For a locked-down trial, replace this with your current public IP /32.
 # allowed_http_cidr_blocks = ["203.0.113.10/32"]
+
+# Optional custom subdomain.
+# First apply with enable_https=false, add the ACM validation CNAME at your DNS provider,
+# wait for the certificate to be issued, then set enable_https=true and apply again.
+# custom_domain_name = "chat.therubyshop.co.uk"
+# enable_https       = false
